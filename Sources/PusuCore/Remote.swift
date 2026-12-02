@@ -64,6 +64,7 @@ enum KeyboardBacklight {
     private static let getSelector = NSSelectorFromString("brightnessForKeyboard:")
     private static let setSelector = NSSelectorFromString("setBrightness:forKeyboard:")
     private static let temporarySetSelector = NSSelectorFromString("setBrightness:fadeSpeed:commit:forKeyboard:")
+    private static let suppressedSelector = NSSelectorFromString("isBacklightSuppressedOnKeyboard:")
 
     /// Özel bir sınıf: bir macOS güncellemesinde yöntemin imzası değişirse yanlış tiplerle
     /// çağırmak tanımsız davranıştır. Bu yüzden her yöntem, çağrılmadan önce Objective-C tip
@@ -97,6 +98,16 @@ enum KeyboardBacklight {
         return (0...1).contains(value) ? value : nil
     }
 
+    /// macOS ışığı söndürmüş mü (0'a çekilmiş, boşta karartılmış)? Söndürülmüş ışığı yalnızca
+    /// sıfırdan büyük bir değer yakar; otomatik parlaklık yakmaz.
+    static func isSuppressed() -> Bool {
+        typealias Function = @convention(c) (AnyObject, Selector, UInt64) -> Bool
+        guard let client, let id = keyboardID,
+              let imp = implementation(suppressedSelector, expecting: "B@:Q")
+        else { return false }
+        return unsafeBitCast(imp, to: Function.self)(client, suppressedSelector, id)
+    }
+
     /// Klavye ışığını geçici olarak ayarlar: kullanıcının kalıcı ayarı (Denetim Merkezi'ndeki
     /// değer) değişmez. Bu yöntem yoksa kalıcı yönteme düşer.
     @discardableResult
@@ -125,10 +136,18 @@ public enum KeyboardLightPolicy {
         saved > off ? saved : current
     }
 
-    /// Karartma bitince ayarlanacak değer; `nil` ise ışığa dokunulmaz.
-    public static func restoreValue(saved: Float?) -> Float? {
-        guard let saved, saved > off else { return nil }
-        return saved
+    /// Hiç yanık görülmediyse yakılacak değer (karanlık odada otomatiğin seçtiğine yakın).
+    public static let fallback: Float = 0.1
+
+    /// Karartma bitince ayarlanacak değer; `nil` ise ışığa dokunulmaz. Kaydedilen değer 0 ise
+    /// (ör. Mac boştayken macOS ışığı söndürmüştü) ve ışık hâlâ söndürülmüşse, otomatiğin bu
+    /// Mac'te son seçtiği değerle yakılır: yoksa ışık bir sonraki uykuya kadar kapalı kalır.
+    /// Bu değer geçicidir; otomatik parlaklık ortam ışığı değişince kendi değerine geçer.
+    public static func restoreValue(saved: Float?, lastLit: Float? = nil, suppressed: Bool = false) -> Float? {
+        if let saved, saved > off { return saved }
+        guard suppressed else { return nil }
+        if let lastLit, lastLit > off { return lastLit }
+        return fallback
     }
 }
 
@@ -183,6 +202,7 @@ public final class RemoteController: RemoteControlling {
     private let defaults: UserDefaults
     static let savedBrightnessKey = "pusu.savedPanelBrightness"
     static let savedKeyboardKey = "pusu.savedKeyboardBrightness"
+    static let lastLitKeyboardKey = "pusu.lastLitKeyboardBrightness"
     private var savedKeyboard: Float?
     private var rememberedBrightness: [CGDirectDisplayID: Float] = [:]
     private var rememberedKeyboard: Float?
@@ -193,6 +213,23 @@ public final class RemoteController: RemoteControlling {
             if let value = DisplayBrightness.get(display) { rememberedBrightness[display] = value }
         }
         rememberedKeyboard = KeyboardBacklight.get()
+        noteLitKeyboard(rememberedKeyboard)
+    }
+
+    /// Işığın yanık görüldüğü son değer: karartma 0 kaydettiyse geri yüklemede kullanılır.
+    private func noteLitKeyboard(_ value: Float?) {
+        guard let value, value > KeyboardLightPolicy.off else { return }
+        defaults.set(Double(value), forKey: Self.lastLitKeyboardKey)
+    }
+
+    private var lastLitKeyboard: Float? {
+        (defaults.object(forKey: Self.lastLitKeyboardKey) as? Double).map(Float.init)
+    }
+
+    private func restoreKeyboard(saved: Float?) {
+        let value = KeyboardLightPolicy.restoreValue(
+            saved: saved, lastLit: lastLitKeyboard, suppressed: KeyboardBacklight.isSuppressed())
+        if let value { KeyboardBacklight.set(value) }
     }
 
     public func forgetPanelLevels() {
@@ -219,6 +256,7 @@ public final class RemoteController: RemoteControlling {
             }
             persistSavedBrightness()
             savedKeyboard = rememberedKeyboard ?? KeyboardBacklight.get()
+            noteLitKeyboard(savedKeyboard)
             if let savedKeyboard {
                 defaults.set(Double(savedKeyboard), forKey: Self.savedKeyboardKey)
                 defaults.synchronize()
@@ -244,6 +282,7 @@ public final class RemoteController: RemoteControlling {
         guard darkActive else { return }
         // Klavye ışığı otomatik ayar ya da tuşla yanarsa yeniden kapatılır.
         if let saved = savedKeyboard, let value = KeyboardBacklight.get(), value > KeyboardLightPolicy.off {
+            noteLitKeyboard(value)
             let updated = KeyboardLightPolicy.savedAfterLighting(saved: saved, current: value)
             if updated != saved {
                 savedKeyboard = updated
@@ -370,7 +409,7 @@ public final class RemoteController: RemoteControlling {
             _ = DisplayBrightness.set(display, value)
         }
         savedBrightness = [:]
-        if let value = KeyboardLightPolicy.restoreValue(saved: savedKeyboard) { KeyboardBacklight.set(value) }
+        restoreKeyboard(saved: savedKeyboard)
         savedKeyboard = nil
         darkActive = false
         defaults.removeObject(forKey: Self.savedBrightnessKey)
@@ -382,7 +421,7 @@ public final class RemoteController: RemoteControlling {
     @discardableResult
     public func restoreAfterCrashIfNeeded() -> Bool {
         if let keyboard = defaults.object(forKey: Self.savedKeyboardKey) as? Double, (0...1).contains(keyboard) {
-            if let value = KeyboardLightPolicy.restoreValue(saved: Float(keyboard)) { KeyboardBacklight.set(value) }
+            restoreKeyboard(saved: Float(keyboard))
             defaults.removeObject(forKey: Self.savedKeyboardKey)
         }
         guard let stored = defaults.dictionary(forKey: Self.savedBrightnessKey) as? [String: Double] else {

@@ -503,6 +503,10 @@ func runKeyboardLightChecks() {
     expectEqual(KeyboardLightPolicy.restoreValue(saved: 0.4), 0.4, "kaydedilen değer geri yüklenir")
     expectNil(KeyboardLightPolicy.restoreValue(saved: 0), "0 geri yüklenmez (ışığı bastırır)")
     expectNil(KeyboardLightPolicy.restoreValue(saved: nil), "değer yoksa dokunulmaz")
+    expectNil(KeyboardLightPolicy.restoreValue(saved: 0, lastLit: 0.3, suppressed: false), "söndürülmemiş ışığa dokunulmaz")
+    expectEqual(KeyboardLightPolicy.restoreValue(saved: 0, lastLit: 0.3, suppressed: true), 0.3, "söndürülmüş ışık son otomatik değerle yakılır")
+    expectEqual(KeyboardLightPolicy.restoreValue(saved: nil, lastLit: nil, suppressed: true), KeyboardLightPolicy.fallback, "son değer yoksa varsayılanla yakılır")
+    expectEqual(KeyboardLightPolicy.restoreValue(saved: 0.5, lastLit: 0.3, suppressed: true), 0.5, "kaydedilen değer önceliklidir")
     expectEqual(KeyboardLightPolicy.savedAfterLighting(saved: 0, current: 0.3), 0.3, "karanlıkta otomatik yanan değer geri yüklenir")
     expectEqual(KeyboardLightPolicy.savedAfterLighting(saved: 0.5, current: 0.3), 0.5, "önceki değer korunur")
 }
