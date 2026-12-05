@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.10 — 2026-12-05
 
 - **Keyboard light comes back after remote access.** If the Mac had been idle when a remote session began, macOS had already switched the keyboard light off, so Pusu had nothing to restore and the light stayed off until the next sleep. Pusu now relights it at the last level automatic brightness chose, and automatic brightness carries on from there.
 
