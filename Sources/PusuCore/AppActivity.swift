@@ -2,15 +2,17 @@ import CoreGraphics
 import Foundation
 import IOKit
 
-/// "Uygulamaları aktif tut": Teams, ekran koruyucu gibi "boşta" kararını IOHIDSystem'in
-/// `HIDIdleTime` sayacına göre veren uygulamalar için. Güç kayıtları (uyku engeli, "kullanıcı etkin"
-/// bildirimi) bu sayacı sıfırlamaz; gönderilmiş bir fare olayı sıfırlar.
+/// "Uygulamaları aktif tut": Teams gibi "boşta" kararını oturumun son girdi sayacına
+/// (`CGEventSource.secondsSinceLastEventType(.combinedSessionState…)`, Electron'un
+/// `powerMonitor.getSystemIdleTime`'ı) göre veren uygulamalar için. Güç kayıtları (uyku engeli,
+/// "kullanıcı etkin" bildirimi) bu sayacı sıfırlamaz; teslim edilmiş bir fare olayı sıfırlar.
 ///
-/// İzin gerekmez: izinsiz gönderilen olay uygulamalara ulaşmaz ama `HIDIdleTime`'ı sıfırlar (bu Mac'te
-/// ölçüldü). Caffeine'in "Keep apps active" seçeneği de aynı şeyi izin istemeden yapar. Erişilebilirlik
-/// izni verilirse olay oturum sayacını (`CGEventSource`) da sıfırlar; Pusu bunu istemez.
+/// Olay kaynaksız gönderilir (Caffeine'in yöntemi) ve PostEvent izni ister. Ölçüldü (2026-12-10):
+/// oturum sayacını sıfırlar, imleci oynatmaz, çekirdeğin `HIDIdleTime` sayacına ve uyuyan ekrana
+/// dokunmaz. 1.0.8–1.0.10'daki "donanım" kaynaklı (`.hidSystemState`) olay `HIDIdleTime`'ı da
+/// sıfırlıyordu, yani gerçek girdinin geçtiği katmana karışıyordu; klavye ve fare ara ara takıldı.
 public protocol ActivityPosting: AnyObject {
-    /// Son girdiden beri geçen süre (`HIDIdleTime`; yerel ya da uzaktan, gönderilmiş olaylar dahil).
+    /// Son girdiden beri geçen süre: `HIDIdleTime` ile oturum sayacının küçüğü.
     func secondsSinceLastInput() -> TimeInterval
     /// İmleci yerinde "oynatan" bir fare olayı gönderir. Ekran uyuyorsa göndermez (uyandırırdı).
     @discardableResult
@@ -27,15 +29,21 @@ public final class SyntheticActivity: ActivityPosting {
         guard let value = IORegistryEntryCreateCFProperty(service, "HIDIdleTime" as CFString, kCFAllocatorDefault, 0)?
             .takeRetainedValue() as? NSNumber
         else { return 0 }
-        return value.doubleValue / 1_000_000_000
+        // İki sayaçtan küçüğü: biri girdiyi kaçırsa bile kullanıcı çalışırken araya girilmez.
+        let hid = value.doubleValue / 1_000_000_000
+        let session = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: Self.anyInput)
+        return min(hid, session)
     }
+
+    private static let anyInput = CGEventType(rawValue: ~0)!
 
     @discardableResult
     public func nudge() -> Bool {
         guard CGDisplayIsAsleep(CGMainDisplayID()) == 0,
               let position = CGEvent(source: nil)?.location,
+              // Kaynaksız olay (Caffeine'in yöntemi); ayrıntı yukarıda.
               let event = CGEvent(
-                  mouseEventSource: CGEventSource(stateID: .hidSystemState),
+                  mouseEventSource: nil,
                   mouseType: .mouseMoved,
                   mouseCursorPosition: position,
                   mouseButton: .left
@@ -48,8 +56,10 @@ public final class SyntheticActivity: ActivityPosting {
 }
 
 public enum AppActivityPolicy {
-    /// Kontrol aralığı (saniye). Teams ~5 dakikada "Uzakta" yapar; bir dakika rahat bir pay.
+    /// Kontrol aralığı (saniye).
     public static let checkInterval = 30
     /// Kullanıcı bu kadar süredir hiçbir şeye dokunmadıysa olay gönderilir; çalışırken araya girilmez.
-    public static let idleThreshold: TimeInterval = 50
+    /// Teams ~5 dakikada "Uzakta" yapar: 3 dakika (+ en çok 30 sn kontrol aralığı) yeterli pay bırakır
+    /// ve olay dakikada bir yerine 3–4 dakikada bir gider.
+    public static let idleThreshold: TimeInterval = 180
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.11 — 2026-12-10
+
+- **"Keep apps active" no longer makes the keyboard and mouse stall.** Pusu now sends its in-place pointer nudge the same way Caffeine does, as a plain event, instead of one that pretends to come from the hardware and mixed into real input. It also nudges less: only after 3 minutes without input (it was 1), still well before Teams marks you Away at 5. It checks both of macOS's input counters first, so it never steps in while you're working.
+
 ## 1.0.10 — 2026-12-05
 
 - **Keyboard light comes back after remote access.** If the Mac had been idle when a remote session began, macOS had already switched the keyboard light off, so Pusu had nothing to restore and the light stayed off until the next sleep. Pusu now relights it at the last level automatic brightness chose, and automatic brightness carries on from there.

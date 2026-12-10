@@ -284,7 +284,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         alert.addButton(withTitle: L("Devam", "Continue"))
         alert.runModal()
-        // İzin penceresini macOS ancak bir olay gönderilmeye çalışılınca açar.
+        // İzni açıkça iste; bir olay da göndermeyi dene (eski macOS sürümleri pencereyi ancak
+        // o zaman açıyordu). İzin zaten varsa ikisi de bir şey sormaz.
+        CGRequestPostEventAccess()
         SyntheticActivity().nudge()
     }
 

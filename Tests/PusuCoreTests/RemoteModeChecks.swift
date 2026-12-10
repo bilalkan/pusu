@@ -418,11 +418,16 @@ func runAppActivityChecks() {
         harness.activity.idleSeconds = 10
         ticks(harness, 30)
         expectEqual(harness.activity.nudgeCalls, 0, "kullanıcı çalışırken araya girilmez")
-        harness.activity.idleSeconds = 55
+        harness.activity.idleSeconds = AppActivityPolicy.idleThreshold - 5
+        ticks(harness, 30)
+        expectEqual(harness.activity.nudgeCalls, 0, "eşik dolmadan olay gönderilmez")
+        expect(AppActivityPolicy.idleThreshold + Double(AppActivityPolicy.checkInterval) < 300,
+               "Teams 5 dakikada Uzakta yapmadan önce olay gider")
+        harness.activity.idleSeconds = AppActivityPolicy.idleThreshold + 5
         ticks(harness, 30)
         expectEqual(harness.activity.nudgeCalls, 1, "boştayken imleç oynatılır")
 
-        harness.activity.idleSeconds = 120
+        harness.activity.idleSeconds = AppActivityPolicy.idleThreshold + 20
         harness.controller.enterRemoteMode(lock: false)
         ticks(harness, 60)
         expectEqual(harness.activity.nudgeCalls, 1, "uzak erişim modunda olay gönderilmez (ekranı yakar)")
@@ -436,7 +441,7 @@ func runAppActivityChecks() {
         expectEqual(harness.activity.nudgeCalls, 2, "kilit açılınca yeniden çalışır")
 
         harness.controller.stop(reason: .user)
-        harness.activity.idleSeconds = 120
+        harness.activity.idleSeconds = AppActivityPolicy.idleThreshold + 20
         ticks(harness, 60)
         expectEqual(harness.activity.nudgeCalls, 2, "Pusu kapalıyken olay gönderilmez")
         harness.tearDown()
