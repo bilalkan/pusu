@@ -502,6 +502,109 @@ func runRelaunchChecks() {
     }
 }
 
+func runIdleDimChecks() {
+    let start = Date()
+    func run(_ harness: SessionHarness, from: Int, to: Int) {
+        for second in from..<to { harness.controller.processTick(now: start.addingTimeInterval(Double(second))) }
+    }
+    let delay = Int(IdleDimPolicy.defaultDelay)
+
+    do {
+        let harness = SessionHarness()
+        harness.controller.start(.indefinite)
+        run(harness, from: 0, to: delay * 2)
+        expectEqual(harness.remote.darkenCalls, 0, "ayar kapalıyken ekran karartılmaz")
+        harness.tearDown()
+    }
+
+    do {
+        let harness = SessionHarness { $0.dimWhenIdle = true }
+        harness.controller.start(.indefinite)
+        run(harness, from: 0, to: delay - 10)
+        expect(!harness.controller.idleDimmed, "süre dolmadan karartılmaz")
+        run(harness, from: delay - 10, to: delay + 10)
+        expect(harness.controller.idleDimmed, "10 dakika dokunulmayınca karartılır")
+        expectEqual(harness.remote.darkenCalls, 1, "panel bir kez karartılır")
+        expectEqual(harness.remote.rememberCalls, 1, "seviyeler karartmadan önce hatırlanır")
+        expectEqual(harness.remote.maintainCalls > 0, true, "karartma korunur")
+        expect(!harness.controller.remoteBlankActive, "uzak erişim modu açılmaz (Mac kilitlenmez/uyumaz)")
+        expectEqual(harness.remote.sleepCalls, 0, "ekran uyutulmaz")
+
+        // Karartmanın hemen ardından gelen (kendi değişikliğimizin yol açtığı) girdi sayılmaz.
+        harness.remote.lastLocalInput = start.addingTimeInterval(Double(delay) + 1)
+        run(harness, from: delay + 10, to: delay + 20)
+        expect(harness.controller.idleDimmed, "karartma anındaki girdi karartmayı bozmaz")
+
+        harness.remote.lastLocalInput = start.addingTimeInterval(Double(delay) + 30)
+        run(harness, from: delay + 20, to: delay + 40)
+        expect(!harness.controller.idleDimmed, "Mac'in kendi klavyesine/trackpad'ine dokunulunca geri gelir")
+        expectEqual(harness.remote.restoreCalls, 1, "parlaklık ve klavye ışığı geri yüklenir")
+
+        run(harness, from: delay + 40, to: delay + 40 + delay - 60)
+        expect(!harness.controller.idleDimmed, "girdiden sonra süre yeniden başlar")
+        run(harness, from: delay + 40 + delay - 60, to: delay + 40 + delay + 60)
+        expect(harness.controller.idleDimmed, "süre dolunca yeniden karartılır")
+        harness.tearDown()
+    }
+
+    do {
+        let harness = SessionHarness { $0.dimWhenIdle = true }
+        harness.remote.otherDisplayHolds = true
+        harness.controller.start(.indefinite)
+        run(harness, from: 0, to: delay * 2)
+        expect(!harness.controller.idleDimmed, "başka uygulama (video, toplantı) ekranı açık tutuyorsa karartılmaz")
+        harness.remote.otherDisplayHolds = false
+        run(harness, from: delay * 2, to: delay * 2 + 10)
+        expect(harness.controller.idleDimmed, "tutan uygulama bırakınca karartılır")
+        harness.tearDown()
+    }
+
+    do {
+        let harness = SessionHarness { $0.dimWhenIdle = true; $0.keepAppsActive = true }
+        harness.controller.start(.indefinite)
+        run(harness, from: 0, to: delay + 10)
+        expect(harness.controller.idleDimmed, "karartıldı")
+        let before = harness.remote.maintainCalls
+        harness.activity.idleSeconds = AppActivityPolicy.idleThreshold + 5
+        run(harness, from: delay + 10, to: delay + 40)
+        expectEqual(harness.activity.nudgeCalls > 0, true, "karartılmışken uygulamaları aktif tutma çalışır")
+        expect(harness.remote.maintainCalls > before, "olaydan sonra karartma hemen korunur")
+        harness.tearDown()
+    }
+
+    do {
+        let harness = SessionHarness { $0.dimWhenIdle = true }
+        harness.controller.start(.indefinite)
+        run(harness, from: 0, to: delay + 10)
+        harness.settings.dimWhenIdle = false
+        run(harness, from: delay + 10, to: delay + 12)
+        expect(!harness.controller.idleDimmed, "ayar kapatılınca geri gelir")
+        expectEqual(harness.remote.restoreCalls, 1, "ayar kapatılınca geri yüklenir")
+        harness.tearDown()
+    }
+
+    do {
+        let harness = SessionHarness { $0.dimWhenIdle = true }
+        harness.controller.start(.indefinite)
+        run(harness, from: 0, to: delay + 10)
+        harness.controller.enterRemoteMode(lock: false)
+        expect(!harness.controller.idleDimmed, "uzak erişim modu başlarken karartma geri alınır")
+        expectEqual(harness.remote.restoreCalls >= 1, true, "uzak erişim öncesi geri yüklenir")
+        harness.controller.exitRemoteMode(wake: false)
+        harness.tearDown()
+    }
+
+    do {
+        let harness = SessionHarness { $0.dimWhenIdle = true }
+        harness.controller.start(.indefinite)
+        run(harness, from: 0, to: delay + 10)
+        harness.controller.stop(reason: .user)
+        expect(!harness.controller.idleDimmed, "oturum kapanınca geri gelir")
+        expectEqual(harness.remote.restoreCalls, 1, "oturum kapanınca geri yüklenir")
+        harness.tearDown()
+    }
+}
+
 func runKeyboardLightChecks() {
     expect(KeyboardLightPolicy.shouldDarken(saved: 0.4), "yanan klavye ışığı karartılır")
     expect(!KeyboardLightPolicy.shouldDarken(saved: 0), "zaten kapalı ışığa dokunulmaz")

@@ -75,6 +75,9 @@ public protocol RemoteControlling: AnyObject {
     /// Bu Mac'e bağlı bir klavye/trackpad/fareye en son ne zaman dokunuldu? Uzaktan gönderilen
     /// olaylar (Tern, Ekran Paylaşımı) sayılmaz. Kilit ekranındayken de çalışır.
     func lastLocalInputDate() -> Date?
+    /// Pusu dışında bir uygulama ekranın açık kalmasını istiyor mu (video, toplantı, sunum)?
+    /// O zaman "boştayken ekranı karart" devreye girmez.
+    func otherAppKeepsDisplayOn() -> Bool
     func screenSharingState(timeout: TimeInterval) -> ScreenSharingState
     func remoteManagementRunning(timeout: TimeInterval) -> Bool
 }
@@ -87,4 +90,8 @@ public extension RemoteControlling {
     func remoteManagementRunning() -> Bool {
         remoteManagementRunning(timeout: 15)
     }
+}
+
+extension RemoteControlling {
+    public func otherAppKeepsDisplayOn() -> Bool { false }
 }

@@ -495,6 +495,16 @@ private struct SessionTabView: View {
             }
             Divider()
             SettingRow(
+                title: L("Boştayken ekranı karart", "Dim the screen when idle"),
+                subtitle: L(
+                    "Mac'in klavyesine ya da trackpad'ine 10 dakika dokunulmazsa ekran ve klavye ışığı kararır. Mac uyanık kalır, uygulamalar çalışmaya devam eder, ekran kilitlenmez. Dokununca hemen geri gelir. Video ya da toplantı gibi başka bir uygulama ekranı açık tutuyorsa karartmaz.",
+                    "After 10 minutes without touching this Mac's keyboard or trackpad, the display and keyboard light go dark. The Mac stays awake, apps keep running, the screen isn't locked. Touch anything and it comes right back. It won't dim while another app (video, a meeting) keeps the display on."
+                )
+            ) {
+                SettingsToggle(title: L("Boştayken ekranı karart", "Dim the screen when idle"), isOn: $settings.dimWhenIdle)
+            }
+            Divider()
+            SettingRow(
                 title: L("Uykuya elle geçince kapat", "Turn off when you put the Mac to sleep"),
                 subtitle: L(
                     "Uyut menüsü, güç düğmesi ya da (kapak modu kapalıyken) kapağı kapatmak oturumu bitirir. Uyanınca Pusu kapalı olur.",

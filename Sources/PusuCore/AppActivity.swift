@@ -55,6 +55,15 @@ public final class SyntheticActivity: ActivityPosting {
     }
 }
 
+/// "Boştayken ekranı karart": Mac'e (kendi klavye ve trackpad'ine) bu kadar süre dokunulmazsa panel ve
+/// klavye ışığı kararır; Mac, oturum ve uygulamalar uyanık kalır.
+public enum IdleDimPolicy {
+    public static let defaultDelay: TimeInterval = 10 * 60
+    public static let minimumDelay: TimeInterval = 30
+    /// Karartma başlarken kendi yaptığımız değişiklikler (parlaklık, ışık) bir girdi gibi görünmesin.
+    public static let inputGrace: TimeInterval = 3
+}
+
 public enum AppActivityPolicy {
     /// Kontrol aralığı (saniye).
     public static let checkInterval = 30

@@ -334,6 +334,22 @@ public final class RemoteController: RemoteControlling {
 
     // MARK: - Mac başındaki kişi
 
+    public func otherAppKeepsDisplayOn() -> Bool {
+        var byProcess: Unmanaged<CFDictionary>?
+        guard IOPMCopyAssertionsByProcess(&byProcess) == kIOReturnSuccess,
+              let dictionary = byProcess?.takeRetainedValue() as? [NSNumber: [[String: Any]]]
+        else { return false }
+        let me = NSNumber(value: getpid())
+        for (pid, assertions) in dictionary where pid != me {
+            for assertion in assertions {
+                let type = assertion["AssertType"] as? String
+                guard type == "PreventUserIdleDisplaySleep" || type == "NoDisplaySleepAssertion" else { continue }
+                if (assertion["AssertLevel"] as? Int ?? 255) > 0 { return true }
+            }
+        }
+        return false
+    }
+
     public func lastLocalInputDate() -> Date? {
         var byProcess: Unmanaged<CFDictionary>?
         guard IOPMCopyAssertionsByProcess(&byProcess) == kIOReturnSuccess,

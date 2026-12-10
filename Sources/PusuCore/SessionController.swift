@@ -190,6 +190,10 @@ public final class SessionController: NSObject, ObservableObject {
     /// Modu başlattıktan sonraki bu süre içindeki dokunuşlar sayılmaz (menüden tıklama vb.).
     static let localInputGrace: TimeInterval = 3
     private var darkPending = false
+    /// "Boştayken ekranı karart" karartmış mı? (Uzak erişim modundaki karartmadan ayrı.)
+    @Published public private(set) var idleDimmed = false
+    private var idleDimArmedAt: Date?
+    private var idleDimInputBaseline = Date.distantPast
     private var darkFailureLogged = false
     private var lastViewedAt: Date?
     private var viewedSinceWake = false
@@ -304,6 +308,7 @@ public final class SessionController: NSObject, ObservableObject {
         endDate = nil
         clock.remaining = nil
         if wasRemote { teardownRemoteMode() }
+        undimIdle(reason: "session off")
         stopTimers()
         assertions.releaseAll()
 
@@ -456,6 +461,8 @@ public final class SessionController: NSObject, ObservableObject {
     public func enterRemoteMode(lock: Bool) {
         if !isOn { start(.indefinite) }
 
+        // Boştayken karartılmışsa önce geri getir: uzak erişim modu parlaklığı kendisi hatırlar.
+        undimIdle(reason: "remote access mode")
         remoteBlankActive = true
         remoteLockRequested = lock
         remote.rememberPanelLevels()
@@ -768,6 +775,7 @@ public final class SessionController: NSObject, ObservableObject {
 
     public func shutdown() {
         if remoteBlankActive { teardownRemoteMode() }
+        undimIdle(reason: "quit")
         if isOn {
             log("Session off (reason: quit)")
             history.end(
@@ -984,6 +992,7 @@ public final class SessionController: NSObject, ObservableObject {
         if tickCounter % 5 == 0 { writeRuntime() }
         if tickCounter % AppActivityPolicy.checkInterval == 0 { appActivityTick() }
         if remoteBlankActive { remoteTick(now: now) }
+        idleDimTick(now: now)
     }
 
     @objc private func batteryTick() {
@@ -997,7 +1006,9 @@ public final class SessionController: NSObject, ObservableObject {
         guard isOn, settings.keepAppsActive, !remoteBlankActive, !remote.isScreenLocked() else { return }
         guard activity.secondsSinceLastInput() >= AppActivityPolicy.idleThreshold else { return }
         // Her dakika günlüğe yazılmaz; açılıştan sonra bir kez çalıştığı görülsün yeter.
-        if activity.nudge(), !activityNudgeLogged {
+        let nudged = activity.nudge()
+        if nudged, idleDimmed { remote.maintainDarkPanel() }
+        if nudged, !activityNudgeLogged {
             activityNudgeLogged = true
             log("Keep apps active: nudged the pointer in place (idle time reset)")
         }
@@ -1015,6 +1026,52 @@ public final class SessionController: NSObject, ObservableObject {
         guard isOn, settings.keepSessionUnlocked else { return }
         if remoteLocked || remoteBlankActive { return }
         _ = assertions.declareUserActivity()
+    }
+
+    /// "Boştayken ekranı karart". Mac'in kendi klavyesine/trackpad'ine `IdleDimPolicy` süresi
+    /// dokunulmadıysa (uzaktan gelen girdi sayılmaz; uzaktan çalışırken fiziksel ekranın yanması
+    /// gerekmez) panel ve klavye ışığı kararır, dokunulunca geri gelir. Uzak erişim modu kendi
+    /// karartmasını yönetir. Başka bir uygulama ekranı açık tutuyorsa (video, toplantı) karartılmaz.
+    private func idleDimTick(now: Date) {
+        guard isOn, settings.dimWhenIdle, !remoteBlankActive else {
+            undimIdle(reason: "setting off")
+            idleDimArmedAt = nil
+            return
+        }
+        if idleDimArmedAt == nil { idleDimArmedAt = now }
+        // Karartılmamışken saniyede bir bakmaya gerek yok.
+        guard idleDimmed || tickCounter % 5 == 0 else { return }
+        let lastInput = remote.lastLocalInputDate()
+        if idleDimmed {
+            if let input = lastInput, input > idleDimInputBaseline {
+                undimIdle(reason: "input")
+                return
+            }
+            remote.maintainDarkPanel()
+            return
+        }
+        let idleSince = max(lastInput ?? .distantPast, idleDimArmedAt ?? now)
+        guard now.timeIntervalSince(idleSince) >= settings.idleDimDelay,
+              !remote.otherAppKeepsDisplayOn()
+        else { return }
+        remote.rememberPanelLevels()
+        remote.darkenPanel()
+        idleDimmed = true
+        idleDimInputBaseline = max(lastInput ?? .distantPast, now.addingTimeInterval(IdleDimPolicy.inputGrace))
+        let waited = Int(settings.idleDimDelay)
+        let text = waited >= 60 ? "\(waited / 60) min" : "\(waited) s"
+        log("No input for \(text): panel and keyboard dark (Mac stays awake)")
+        writeRuntime()
+    }
+
+    private func undimIdle(reason: String) {
+        guard idleDimmed else { return }
+        remote.restorePanel()
+        remote.forgetPanelLevels()
+        idleDimmed = false
+        idleDimArmedAt = nil
+        log("Display brightness and keyboard light restored (\(reason))")
+        writeRuntime()
     }
 
     private func settingsChanged() {
@@ -1086,6 +1143,7 @@ public enum Diagnostics {
         lines.append("  remaining: \(session.remaining.map { TimeText.countdown($0) } ?? "-")")
         lines.append("  lid mode: \(session.lidMode)")
         lines.append("  VNC mode: \(session.remoteBlankActive) (locked: \(session.remoteLocked), display asleep: \(session.remoteDisplaySlept), panel dark: \(session.remotePanelDark), virtual display: \(session.remoteVirtualDisplay), remote client: \(session.remoteClientConnected))")
+        lines.append("  idle dim: dimmed now \(session.idleDimmed)")
         lines.append("  system assertion: \(session.assertions.isSystemHeld)")
         lines.append("  display assertion: \(session.assertions.isDisplayHeld)")
         lines.append("  user activity assertion: \(session.assertions.isUserActivityHeld)")
@@ -1095,6 +1153,7 @@ public enum Diagnostics {
         lines.append("  keep display awake: \(settings.keepDisplayAwake)")
         lines.append("  keep session unlocked: \(settings.keepSessionUnlocked)")
         lines.append("  keep apps active: \(settings.keepAppsActive)")
+        lines.append("  dim when idle: \(settings.dimWhenIdle) (after \(Int(settings.idleDimDelay)) s)")
         lines.append("  stop on manual sleep: \(settings.stopOnManualSleep)")
         lines.append("  remote access: \(settings.remoteKeepsDisplayOn ? "always on, dark" : "sleep until a connection"), lock: \(settings.remoteLockOnBlackout)")
         lines.append("  battery cutoff: \(percent(settings.batteryCutoffEnabled, settings.batteryCutoffPercent))")

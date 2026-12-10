@@ -48,6 +48,8 @@ public final class SettingsStore: ObservableObject {
         case keepSessionUnlocked = "pusu.keepSessionUnlocked"
         case keepAppsActive = "pusu.keepAppsActive"
         case stopOnManualSleep = "pusu.stopOnManualSleep"
+        case dimWhenIdle = "pusu.dimWhenIdle"
+        case idleDimSeconds = "pusu.idleDimSeconds"
         case batteryCutoffEnabled = "pusu.batteryCutoffEnabled"
         case batteryCutoffPercent = "pusu.batteryCutoffPercent"
         case lidBatteryFloorEnabled = "pusu.lidBatteryFloorEnabled"
@@ -85,6 +87,15 @@ public final class SettingsStore: ObservableObject {
     /// Mac elle uyutulunca (Uyut menüsü, kapak, güç düğmesi) oturumu kapatır.
     @Published public var stopOnManualSleep: Bool {
         didSet { save(stopOnManualSleep, .stopOnManualSleep); onChange?() }
+    }
+    /// Mac'e bir süre dokunulmazsa ekranı ve klavye ışığını karartır (Mac uyanık kalır).
+    @Published public var dimWhenIdle: Bool {
+        didSet { save(dimWhenIdle, .dimWhenIdle); onChange?() }
+    }
+    /// Karartmadan önce beklenen süre. Arayüzde yok; destek ve deneme için gizli anahtar.
+    public var idleDimDelay: TimeInterval {
+        let value = defaults.object(forKey: Key.idleDimSeconds.rawValue) as? Double
+        return max(IdleDimPolicy.minimumDelay, value ?? IdleDimPolicy.defaultDelay)
     }
     @Published public var batteryCutoffEnabled: Bool {
         didSet { save(batteryCutoffEnabled, .batteryCutoffEnabled); onChange?() }
@@ -175,6 +186,7 @@ public final class SettingsStore: ObservableObject {
         self.keepSessionUnlocked = defaults.object(forKey: Key.keepSessionUnlocked.rawValue) as? Bool ?? false
         self.keepAppsActive = defaults.object(forKey: Key.keepAppsActive.rawValue) as? Bool ?? false
         self.stopOnManualSleep = defaults.object(forKey: Key.stopOnManualSleep.rawValue) as? Bool ?? false
+        self.dimWhenIdle = defaults.object(forKey: Key.dimWhenIdle.rawValue) as? Bool ?? false
         self.batteryCutoffEnabled = defaults.object(forKey: Key.batteryCutoffEnabled.rawValue) as? Bool ?? true
         self.batteryCutoffPercent = defaults.object(forKey: Key.batteryCutoffPercent.rawValue) as? Int ?? 10
         self.lidBatteryFloorEnabled = defaults.object(forKey: Key.lidBatteryFloorEnabled.rawValue) as? Bool ?? true

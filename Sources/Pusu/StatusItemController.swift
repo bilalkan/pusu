@@ -360,6 +360,12 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             image: "cursorarrow.motionlines"
         ))
         menu.addItem(item(
+            L("Boştayken ekranı karart", "Dim Screen When Idle"),
+            action: #selector(toggleDimWhenIdle),
+            state: settings.dimWhenIdle ? .on : .off,
+            image: "moon.zzz"
+        ))
+        menu.addItem(item(
             L("Girişte başlat", "Launch at Login"),
             action: #selector(toggleLaunchAtLogin),
             state: settings.launchAtLogin ? .on : .off,
@@ -510,6 +516,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
 
     @objc private func toggleUnlocked() { settings.keepSessionUnlocked.toggle() }
     @objc private func toggleAppsActive() { settings.keepAppsActive.toggle() }
+    @objc private func toggleDimWhenIdle() { settings.dimWhenIdle.toggle() }
 
     @objc private func toggleBatteryCutoff() { settings.batteryCutoffEnabled.toggle() }
 

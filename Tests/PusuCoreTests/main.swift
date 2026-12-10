@@ -306,6 +306,7 @@ runChecks("Event log") { runEventLogChecks() }
 runChecks("Remote mode") { runRemoteModeChecks() }
 runChecks("Tern watcher") { runTernWatcherChecks() }
 runChecks("Keyboard light") { runKeyboardLightChecks() }
+runChecks("Idle dim") { runIdleDimChecks() }
 runChecks("Keep apps active") { runAppActivityChecks() }
 runChecks("Manual sleep") { runManualSleepChecks() }
 runChecks("Relaunch after update") { runRelaunchChecks() }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.12 — 2026-12-10
+
+- **Dim the screen when idle.** New option (menu › Options and Settings): after 10 minutes without touching this Mac's keyboard or trackpad, the display and keyboard light go dark. The Mac stays awake, apps keep running (Teams, Claude, downloads) and the screen isn't locked. Touch anything and the brightness comes straight back. Input from a remote client doesn't count, so working on this Mac from another one keeps the physical screen dark. It doesn't dim while another app, such as a video player or a meeting, keeps the display on. Off by default.
+
 ## 1.0.11 — 2026-12-10
 
 - **"Keep apps active" no longer makes the keyboard and mouse stall.** Pusu now sends its in-place pointer nudge the same way Caffeine does, as a plain event, instead of one that pretends to come from the hardware and mixed into real input. It also nudges less: only after 3 minutes without input (it was 1), still well before Teams marks you Away at 5. It checks both of macOS's input counters first, so it never steps in while you're working.
