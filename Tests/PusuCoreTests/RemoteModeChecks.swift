@@ -699,3 +699,48 @@ func runTernWatcherChecks() {
     missing.stop()
     try? FileManager.default.removeItem(at: directory)
 }
+
+
+/// Elle çalıştırılan gerçek cihaz denemesi (CI'da çalışmaz): `PUSU_LIVE_KEYBOARD=1 PUSU_KBT=<araç> .build/debug/PusuTests`.
+/// Ekran uyurken klavye ışığı geri yüklenince ışık, ekran uyandığında yanmalı.
+func runLiveKeyboardCheck() {
+    func shell(_ path: String, _ args: [String]) -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = args
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        try? process.run()
+        process.waitUntilExit()
+        return String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+    }
+    func wait(_ seconds: TimeInterval) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+    let tool = ProcessInfo.processInfo.environment["PUSU_KBT"] ?? ""
+    func state(_ label: String) -> String {
+        let text = shell(tool, ["get"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        print("  \(label): \(text)")
+        return text
+    }
+    removeDefaultsSuite("pusu.tests.live")
+    let controller = RemoteController(defaults: UserDefaults(suiteName: "pusu.tests.live")!)
+    _ = shell("/usr/bin/caffeinate", ["-u", "-t", "2"])
+    wait(4)
+    _ = shell(tool, ["set", "0.3"])
+    wait(1)
+    _ = state("başlangıç (ışık yanık)")
+    controller.rememberPanelLevels()
+    controller.darkenPanel()
+    wait(1)
+    _ = state("karartıldı")
+    _ = shell("/usr/bin/pmset", ["displaysleepnow"])
+    wait(4)
+    controller.restorePanel()
+    wait(1)
+    _ = state("ekran uyurken geri yüklendi")
+    _ = shell("/usr/bin/caffeinate", ["-u", "-t", "2"])
+    wait(5)
+    let result = state("ekran uyandı, 5 sn sonra")
+    let lit = result.contains("level=") && !result.contains("level=0.000")
+    print(lit ? "LIVE PASS: ışık yandı" : "LIVE FAIL: ışık sönük kaldı")
+    removeDefaultsSuite("pusu.tests.live")
+}

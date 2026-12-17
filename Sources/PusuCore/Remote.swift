@@ -65,6 +65,17 @@ enum KeyboardBacklight {
     private static let setSelector = NSSelectorFromString("setBrightness:forKeyboard:")
     private static let temporarySetSelector = NSSelectorFromString("setBrightness:fadeSpeed:commit:forKeyboard:")
     private static let suppressedSelector = NSSelectorFromString("isBacklightSuppressedOnKeyboard:")
+    private static let levelSelector = NSSelectorFromString("backlightLevelForKeyboard:")
+
+    /// Işığın gerçekten yaktığı seviye. `get()` ise ayarın değeridir: ekran uyurken geri yüklenen
+    /// bir ayar, ekran uyanınca "0,3" okunurken ışık 0'da takılı kalabiliyor (ölçüldü).
+    static func litLevel() -> Float? {
+        guard let client, let id = keyboardID,
+              let imp = implementation(levelSelector, expecting: "f@:Q")
+        else { return nil }
+        let value = unsafeBitCast(imp, to: GetFunction.self)(client, levelSelector, id)
+        return value >= 0 ? value : nil
+    }
 
     /// Özel bir sınıf: bir macOS güncellemesinde yöntemin imzası değişirse yanlış tiplerle
     /// çağırmak tanımsız davranıştır. Bu yüzden her yöntem, çağrılmadan önce Objective-C tip
@@ -229,7 +240,59 @@ public final class RemoteController: RemoteControlling {
     private func restoreKeyboard(saved: Float?) {
         let value = KeyboardLightPolicy.restoreValue(
             saved: saved, lastLit: lastLitKeyboard, suppressed: KeyboardBacklight.isSuppressed())
-        if let value { KeyboardBacklight.set(value) }
+        guard let value else { return }
+        KeyboardBacklight.set(value)
+        // Ekran uyurken verilen değer ışığı yakmaz: ekran uyanınca ayar dolu görünür ama ışık 0'da
+        // kalır ve ancak aynı değer ekran açıkken yeniden verilince yanar. Uyanınca yeniden verilir.
+        if CGDisplayIsAsleep(CGMainDisplayID()) != 0 {
+            scheduleKeyboardRelight(value)
+        } else {
+            cancelKeyboardRelight()
+        }
+    }
+
+    private var keyboardRelight: Float?
+    private var relightGeneration = 0
+
+    /// Ekran uyanana kadar iki saniyede bir bakar (yalnızca ışık ekran uyurken geri yüklendiyse).
+    /// Bildirim yerine yoklama: kesin çalışır ve uyku süresi ne olursa olsun yakalar.
+    private func scheduleKeyboardRelight(_ value: Float) {
+        keyboardRelight = value
+        relightGeneration += 1
+        pollKeyboardRelight(generation: relightGeneration, attempt: 0, deadline: Date().addingTimeInterval(24 * 3600))
+    }
+
+    private func cancelKeyboardRelight() {
+        keyboardRelight = nil
+        relightGeneration += 1
+    }
+
+    private func pollKeyboardRelight(generation: Int, attempt: Int, deadline: Date) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + (attempt == 0 ? 2 : 0.6)) { [weak self] in
+            guard let self, generation == self.relightGeneration, let value = self.keyboardRelight else { return }
+            // Karartma yeniden başladıysa ışık bilerek kapalıdır.
+            guard !self.darkActive, Date() < deadline else { self.cancelKeyboardRelight(); return }
+            // Ekran hâlâ uyuyorsa beklemeye devam; uyanınca değer yeniden verilir (ekran açıkken).
+            guard CGDisplayIsAsleep(CGMainDisplayID()) == 0 else {
+                self.pollKeyboardRelight(generation: generation, attempt: 0, deadline: deadline)
+                return
+            }
+            // Uyanmanın hemen ardından değil, ekran oturunca ver.
+            if attempt == 0 {
+                self.pollKeyboardRelight(generation: generation, attempt: 1, deadline: deadline)
+                return
+            }
+            KeyboardBacklight.set(value)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                guard let self, generation == self.relightGeneration else { return }
+                // Parlak bir odada otomatik parlaklık ışığı bilerek kapalı tutabilir: birkaç denemeden sonra bırak.
+                if let level = KeyboardBacklight.litLevel(), level <= 0.001, attempt < 3 {
+                    self.pollKeyboardRelight(generation: generation, attempt: attempt + 1, deadline: deadline)
+                } else {
+                    self.cancelKeyboardRelight()
+                }
+            }
+        }
     }
 
     public func forgetPanelLevels() {
@@ -243,6 +306,7 @@ public final class RemoteController: RemoteControlling {
 
     @discardableResult
     public func darkenPanel() -> Bool {
+        cancelKeyboardRelight()
         // Uyuyan ekran "aktif" sayılmaz ama parlaklığı ayarlanabilir: uyanmadan önce karartmak
         // için çevrimiçi ekranlar kullanılır.
         let displays = Self.onlineDisplays().filter { $0 != virtualDisplay?.displayID }

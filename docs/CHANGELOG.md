@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.13 — 2026-12-17
+
+- **Keyboard light no longer stays off after remote access.** If the keyboard light was restored while the display was asleep (for example when a remote session ended and nobody was at the Mac), macOS showed the right brightness but left the light physically off, even once you were back and typing. Pusu now notices this, waits for the display to wake and sets the light again. Measured on macOS 26.
+
 ## 1.0.12 — 2026-12-10
 
 - **Dim the screen when idle.** New option (menu › Options and Settings): after 10 minutes without touching this Mac's keyboard or trackpad, the display and keyboard light go dark. The Mac stays awake, apps keep running (Teams, Claude, downloads) and the screen isn't locked. Touch anything and the brightness comes straight back. Input from a remote client doesn't count, so working on this Mac from another one keeps the physical screen dark. It doesn't dim while another app, such as a video player or a meeting, keeps the display on. Off by default.

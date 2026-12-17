@@ -38,6 +38,11 @@ Localization.force(.turkish)
 
 // MARK: - Duration
 
+if ProcessInfo.processInfo.environment["PUSU_LIVE_KEYBOARD"] == "1" {
+    runLiveKeyboardCheck()
+    exit(0)
+}
+
 runChecks("Duration") {
     expectEqual(PusuDuration.indefinite.label, "Süresiz", "süresiz etiketi")
     expectEqual(PusuDuration.oneHour.label, "1 saat", "1 saat etiketi")
