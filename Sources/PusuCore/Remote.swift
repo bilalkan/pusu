@@ -398,6 +398,10 @@ public final class RemoteController: RemoteControlling {
 
     // MARK: - Mac başındaki kişi
 
+    public func displayIsAsleep() -> Bool {
+        CGDisplayIsAsleep(CGMainDisplayID()) != 0
+    }
+
     public func otherAppKeepsDisplayOn() -> Bool {
         var byProcess: Unmanaged<CFDictionary>?
         guard IOPMCopyAssertionsByProcess(&byProcess) == kIOReturnSuccess,

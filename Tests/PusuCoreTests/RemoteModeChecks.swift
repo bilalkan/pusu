@@ -372,14 +372,72 @@ func runRemoteModeChecks() {
         let wakes = h.remote.wakeCalls
         h.clients.requestScreen()
         expectEqual(h.remote.wakeCalls, wakes, "ekran isteği: zaten açıkken yeniden uyandırmaz")
-        c.processTick(now: Date().addingTimeInterval(20))
-        expect(c.remotePanelDark, "ekran isteği: süre yeniden başladı")
+        // İlk deneme boşa gidebilir ve Tern kendisi yeniden denemez: 30 sn'de uyutulmaz.
         c.processTick(now: Date().addingTimeInterval(31))
-        expect(!c.remotePanelDark, "ekran isteği: izlenmezse yine uyur")
+        expect(c.remotePanelDark, "ekran isteği: 30 sn izlenmese de açık kalır")
+        c.processTick(now: Date().addingTimeInterval(SessionController.remoteViewedTimeout + 1))
+        expect(!c.remotePanelDark, "ekran isteği: 10 dakika izlenmezse uyur")
+        expect(c.remoteDisplaySlept, "ekran isteği: sonunda ekran uyur")
 
         c.exitRemoteMode()
         h.clients.requestScreen()
         expect(!c.remotePanelDark, "ekran isteği: mod bitince yok sayılır")
+        h.tearDown()
+    }
+
+    // Ekran isteğinden sonra bağlantı koparsa daha uzun beklenir
+    do {
+        let h = SessionHarness(battery: battery(80))
+        let c = h.controller!
+        c.enterRemoteMode(lock: true)
+        h.clients.attach()
+        h.clients.requestScreen()
+        let start = Date()
+        h.clients.detach()
+        c.processTick(now: start.addingTimeInterval(SessionController.remoteDetachGrace + 2))
+        expect(c.remotePanelDark, "paylaşım: ayrılmadan 7 sn sonra ekran hâlâ açık")
+        c.processTick(now: start.addingTimeInterval(SessionController.remoteShareDetachGrace + 2))
+        expect(!c.remotePanelDark, "paylaşım: 1 dakika sonra uyur")
+        h.tearDown()
+    }
+
+    // Açık kalmalıyken uyuyan ekran yeniden uyandırılır
+    do {
+        let h = SessionHarness(battery: battery(80))
+        let c = h.controller!
+        c.enterRemoteMode(lock: true)
+        h.clients.attach()
+        let start = Date()
+        let wakes = h.remote.wakeCalls
+        c.processTick(now: start.addingTimeInterval(5))
+        expectEqual(h.remote.wakeCalls, wakes, "uyanık ekran yeniden uyandırılmaz")
+        h.remote.displayAsleep = true
+        c.processTick(now: start.addingTimeInterval(11))
+        expectEqual(h.remote.wakeCalls, wakes + 1, "açık kalmalıyken uyuyan ekran uyandırılır")
+        expect(c.remotePanelDark, "yeniden uyandırmada panel karanlık kalır")
+        c.processTick(now: start.addingTimeInterval(12))
+        expectEqual(h.remote.wakeCalls, wakes + 1, "art arda uyandırma sınırlanır")
+        c.processTick(now: start.addingTimeInterval(15))
+        expectEqual(h.remote.wakeCalls, wakes + 2, "hâlâ uyuyorsa yeniden dener")
+        expectEqual(
+            h.eventLog.messages.filter { $0.hasPrefix("Display fell asleep") }.count, 1,
+            "uyuyan ekran bir kez günlüğe yazılır"
+        )
+        h.lidClosed = true
+        c.processTick(now: start.addingTimeInterval(20))
+        c.processTick(now: start.addingTimeInterval(24))
+        expectEqual(h.remote.wakeCalls, wakes + 2, "kapak kapalıyken uyandırılmaz")
+        h.tearDown()
+    }
+
+    // Uyutulmuş ekran (kimse bağlı değil) kendiliğinden uyandırılmaz
+    do {
+        let h = SessionHarness(battery: battery(80))
+        let c = h.controller!
+        c.enterRemoteMode(lock: true)
+        h.remote.displayAsleep = true
+        c.processTick(now: Date().addingTimeInterval(60))
+        expectEqual(h.remote.wakeCalls, 0, "bağlantı yokken uyuyan ekran uyur")
         h.tearDown()
     }
 

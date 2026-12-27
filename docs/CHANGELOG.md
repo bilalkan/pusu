@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.14 — 2026-12-27
+
+- **Sharing the screen with Tern no longer gets cut off by the display going back to sleep.** When Tern asks to share the screen, the first try can fail (the display was asleep) and Tern doesn't retry on its own. Pusu now keeps the display on and dark for up to 10 minutes after such a request, instead of 30 seconds, so your next try finds it. If the connection drops in the meantime it waits 1 minute instead of 5 seconds. If macOS puts the display to sleep while it should be on (the lock screen can), Pusu wakes it again, dark.
+
 ## 1.0.13 — 2026-12-17
 
 - **Keyboard light no longer stays off after remote access.** If the keyboard light was restored while the display was asleep (for example when a remote session ended and nobody was at the Mac), macOS showed the right brightness but left the light physically off, even once you were back and typing. Pusu now notices this, waits for the display to wake and sets the light again. Measured on macOS 26.

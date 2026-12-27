@@ -197,6 +197,11 @@ public final class SessionController: NSObject, ObservableObject {
     private var darkFailureLogged = false
     private var lastViewedAt: Date?
     private var viewedSinceWake = false
+    /// Tern ekranı paylaşmak istedi: ilk deneme boşa gitmiş olabilir, kullanıcı yeniden deneyene
+    /// kadar ekran erken uyutulmaz.
+    private var shareRequested = false
+    private var lastDisplayWakeAt = Date.distantPast
+    private var rewakeLogged = false
     /// Tern ayrıldıktan sonra ekranın uyutulacağı an (hemen yeniden bağlanırsa iptal edilir).
     private var pendingIdleAt: Date?
     /// Son bağlantı anları: art arda bağlanıp kopan istemciyi tanımak için.
@@ -539,6 +544,8 @@ public final class SessionController: NSObject, ObservableObject {
         darkFailureLogged = false
         let wasAsleep = remoteDisplaySlept
         var dark = remote.darkenPanel()
+        lastDisplayWakeAt = Date()
+        rewakeLogged = false
         if wasAsleep { _ = remote.wakeDisplay() }
         remoteDisplaySlept = false
         dark = remote.darkenPanel() || dark
@@ -582,6 +589,7 @@ public final class SessionController: NSObject, ObservableObject {
         if darkPending { remote.restorePanel() }
         darkPending = false
         viewedSinceWake = false
+        shareRequested = false
         darkSince = nil
         // Uzaktaki kişi kilitlemeyi unutmuş olabilir.
         if relock, remoteLockRequested, !remote.isScreenLocked() {
@@ -596,6 +604,11 @@ public final class SessionController: NSObject, ObservableObject {
     /// Ayrılmadan sonra ekranı uyutmadan önce beklenen süre: Tern yeniden başlarken ya da ağ
     /// değişirken bağlantı bir an kopup geri gelir; ekran her seferinde uyuyup kilitlenmesin.
     public static let remoteDetachGrace: TimeInterval = 5
+    /// Ekran paylaşımı istendiyse ayrılmadan sonra beklenen süre: başarısız bir denemede Tern
+    /// bağlantıyı bırakır; kullanıcı yeniden deneyene kadar ekran açık kalsın.
+    public static let remoteShareDetachGrace: TimeInterval = 60
+    /// Uyanık tutulmak istenen ekran uyuduysa en sık bu aralıkla yeniden uyandırılır.
+    static let displayRewakeInterval: TimeInterval = 3
     /// Bu süre içinde bu kadar yeni bağlantı gelirse istemci "art arda bağlanıp kopuyor" sayılır
     /// (ör. Tern güncellenince eski uzak sunucu saniyede bir bağlanıp atılıyor).
     public static let remoteFlapWindow: TimeInterval = 20
@@ -628,7 +641,7 @@ public final class SessionController: NSObject, ObservableObject {
             wakeDark(reason: "Remote client connected")
         } else if darkSince != nil {
             // Hemen uyutma: bağlantı birkaç saniye içinde geri gelebilir.
-            pendingIdleAt = now.addingTimeInterval(Self.remoteDetachGrace)
+            pendingIdleAt = now.addingTimeInterval(shareRequested ? Self.remoteShareDetachGrace : Self.remoteDetachGrace)
         }
     }
 
@@ -639,16 +652,39 @@ public final class SessionController: NSObject, ObservableObject {
 
     /// Tern ekranı paylaşmak istedi. Bağlantı zaten açıkken (ör. terminal sekmesi) Screen
     /// açılınca yeni bağlantı satırı düşmez; uyuyan ekranı karanlık uyandır ki Tern bir sonraki
-    /// denemede ekranı bulsun. Ekran zaten karanlık açıksa 30 sn'lik süre baştan başlar.
+    /// denemede ekranı bulsun. İlk deneme boşa gidebildiği ve Tern kendisi yeniden denemediği
+    /// için ekran bundan sonra izlenmiş gibi `remoteViewedTimeout` kadar açık tutulur.
     public func remoteScreenRequested() {
         guard remoteBlankActive, !usesVirtualDisplay, !remoteKeepsDisplayAwake else { return }
+        shareRequested = true
+        pendingIdleAt = nil
         if darkSince == nil {
             log("Tern asked to share the screen")
             viewedSinceWake = remote.screenIsBeingWatched()
             wakeDark(reason: "Screen requested")
         } else {
             darkSince = Date()
+            rewakeDisplayIfAsleep(now: Date())
         }
+    }
+
+    /// Ekran açık olmalıyken uyuduysa (kilit ekranının kendi süresi, başka bir araç) karanlık
+    /// olarak yeniden uyandırır: uyuyan ekranda uzak bağlantı hiç ekran bulamaz. Uyandırma tuşa
+    /// basılmış gibi sayıldığından yalnızca gerçekten uyuduğunda yapılır.
+    private func rewakeDisplayIfAsleep(now: Date) {
+        // Kapak sorgusu en sonda: yalnızca ekran gerçekten uyuyorsa okunur.
+        guard darkSince != nil,
+              now.timeIntervalSince(lastDisplayWakeAt) >= Self.displayRewakeInterval,
+              remote.displayIsAsleep(), lidClosedReader() != true
+        else { return }
+        lastDisplayWakeAt = now
+        if !rewakeLogged {
+            rewakeLogged = true
+            log("Display fell asleep while it should stay on; waking it dark")
+        }
+        _ = remote.darkenPanel()
+        _ = remote.wakeDisplay()
+        remote.maintainDarkPanel()
     }
 
     /// Her saniye: karartmayı koru, izlenmeyi ve kapağı takip et.
@@ -668,6 +704,7 @@ public final class SessionController: NSObject, ObservableObject {
                 log("Display could not be darkened")
             }
         }
+        rewakeDisplayIfAsleep(now: now)
         if remoteKeepsDisplayAwake {
             // Kapak modu sonradan açıldıysa uyuyan ekranı karanlık uyandır.
             if darkSince == nil { wakeDark(reason: "Lid mode is on") }
@@ -697,9 +734,9 @@ public final class SessionController: NSObject, ObservableObject {
 
         guard let darkSince else { return }
         let since = max(darkSince, lastViewedAt ?? .distantPast)
-        let limit = viewedSinceWake ? Self.remoteViewedTimeout : Self.remoteUnviewedTimeout
+        let limit = viewedSinceWake || shareRequested ? Self.remoteViewedTimeout : Self.remoteUnviewedTimeout
         if now.timeIntervalSince(since) >= limit {
-            log(viewedSinceWake ? "Screen not viewed for 10 minutes" : "Nobody viewed the screen")
+            log(viewedSinceWake || shareRequested ? "Screen not viewed for 10 minutes" : "Nobody viewed the screen")
             goIdle(relock: true)
         }
     }
@@ -757,6 +794,7 @@ public final class SessionController: NSObject, ObservableObject {
         darkSince = nil
         lastViewedAt = nil
         viewedSinceWake = false
+        shareRequested = false
         pendingIdleAt = nil
         recentAttaches = []
         clientEventsIgnoredUntil = nil

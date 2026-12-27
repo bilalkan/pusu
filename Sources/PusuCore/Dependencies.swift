@@ -78,6 +78,8 @@ public protocol RemoteControlling: AnyObject {
     /// Pusu dışında bir uygulama ekranın açık kalmasını istiyor mu (video, toplantı, sunum)?
     /// O zaman "boştayken ekranı karart" devreye girmez.
     func otherAppKeepsDisplayOn() -> Bool
+    /// Ana ekran şu an uyuyor mu? (Uyanık tutulmak istenirken macOS'un uyuttuğu anlaşılsın diye.)
+    func displayIsAsleep() -> Bool
     func screenSharingState(timeout: TimeInterval) -> ScreenSharingState
     func remoteManagementRunning(timeout: TimeInterval) -> Bool
 }
@@ -94,4 +96,5 @@ public extension RemoteControlling {
 
 extension RemoteControlling {
     public func otherAppKeepsDisplayOn() -> Bool { false }
+    public func displayIsAsleep() -> Bool { false }
 }

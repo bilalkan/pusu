@@ -139,6 +139,9 @@ final class FakeRemote: RemoteControlling {
     var lastLocalInput: Date?
     func lastLocalInputDate() -> Date? { lastLocalInput }
 
+    var displayAsleep = false
+    func displayIsAsleep() -> Bool { displayAsleep }
+
     var otherDisplayHolds = false
     func otherAppKeepsDisplayOn() -> Bool { otherDisplayHolds }
 
